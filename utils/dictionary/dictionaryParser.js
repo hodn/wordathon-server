@@ -1,47 +1,39 @@
 // Looks up the word in the dictionary
 // Returns definitions if the word is a noun (or other requirement)
 const loadDictionary = async () => {
-
   const Fs = require('fs');
   const AutoDetectDecoderStream = require('autodetect-decoder-stream');
   const CsvReadableStream = require('csv-reader');
 
   let file = Fs.createReadStream('./utils/dictionary/wordnet_dictionary.csv')
-    .pipe(new AutoDetectDecoderStream({ defaultEncoding: '1255' })); // If failed to guess encoding, default to 1255
+    .pipe(new AutoDetectDecoderStream({ defaultEncoding: '1255' }));
 
-  const rows = [];
+  const dictionary = {};
 
-  let dictionary = new Promise(function (resolve, reject) {
+  return new Promise((resolve, reject) => {
     file
       .pipe(new CsvReadableStream())
       .on('data', function (row) {
-        rows.push(row);
+        // row[0] = word, row[1] = definition
+        if (!Array.isArray(dictionary[row[0]])) {
+          dictionary[row[0]] = [];
+        }
+        dictionary[row[0]].push(row[1]);
       })
       .on('end', function () {
-        resolve(rows);
+        resolve(dictionary);
       })
       .on('error', reject);
   });
-
-  return dictionary;
 }
 
-const getDefinitions = async (dictionary, word) => {
-
-  let dic = await dictionary;
-
-  const result = new Promise( (resolve) => {
-
-    for(let i = 0; i < dic.length; i++) {
-      if (dic[i][0] === word) {
-        definitions = [dic[i][1]];
-        resolve({word, definitions}) ;
-      }
-    }
-      resolve(null);
-  })
-
-  return result;
+const getDefinitions = async (dictionaryPromise, word) => {
+  const dic = await dictionaryPromise;
+  const definitions = dic[word];
+  if (definitions) {
+    return { word, definitions };
+  }
+  return null;
 }
 
 module.exports = {
