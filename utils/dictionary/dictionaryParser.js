@@ -8,7 +8,7 @@ const loadDictionary = async () => {
   let file = Fs.createReadStream('./utils/dictionary/wordnet_dictionary.csv')
     .pipe(new AutoDetectDecoderStream({ defaultEncoding: '1255' }));
 
-  const dictionary = {};
+  const dictionary = Object.create(null);
 
   return new Promise((resolve, reject) => {
     file

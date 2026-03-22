@@ -6,7 +6,7 @@ const io = require("socket.io")(httpServer, {
     methods: ["GET", "POST"]
   }
 });
-const port = process.env.PORT || 5000;
+const port = process.env.PORT || 3001;
 const GameHandler = require("./utils/game/GameHandler");
 const dictionaryParser = require("./utils/dictionary/dictionaryParser");
 const dictionary = dictionaryParser.loadDictionary();

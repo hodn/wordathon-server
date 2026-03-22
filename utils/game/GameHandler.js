@@ -62,6 +62,7 @@ class GameHandler {
         const room = this.getRoomState(playerID);
 
         if (!room) return;
+        if (room.inRound) return; // Prevent double starting
 
         if (isRestart) room.restartGame();
         room.startRound();
@@ -107,16 +108,42 @@ class GameHandler {
 
     async evaluateWordEntry(playerID, word, sendEvaluation, updateRoom) {
 
+        const lowerWord = word.toLowerCase();
+
         let reply = {
-            word,
+            word: lowerWord,
             definitions: null,
             result: 0,
         }
 
         try {
-            const result = await dictionaryParser.getDefinitions(this.dictionary, word);
             const player = this.players[playerID];
+            if (!player) {
+                return sendEvaluation(reply);
+            }
             const room = this.rooms[player.roomID];
+
+            if (!room || !room.inRound) {
+                return sendEvaluation(reply);
+            }
+
+            // Check if the word can be formed from roundLetters
+            const checkWordAvailability = (word, letters) => {
+                const letterCounts = {};
+                letters.forEach(l => letterCounts[l] = (letterCounts[l] || 0) + 1);
+                
+                for (const char of word) {
+                    if (!letterCounts[char]) return false;
+                    letterCounts[char]--;
+                }
+                return true;
+            };
+
+            if (!checkWordAvailability(lowerWord, room.roundLetters)) {
+                return sendEvaluation(reply);
+            }
+
+            const result = await dictionaryParser.getDefinitions(this.dictionary, lowerWord);
 
             // Word is actually a noun
             if (result !== null) {
@@ -124,27 +151,27 @@ class GameHandler {
                 reply.definitions = result.definitions;
 
                 // First word occurence in the round
-                if (!(word in room.roundWordPool)) {
-                    room.roundWordPool[word] = {};
-                    room.roundWordPool[word].players = [player.ID];
-                    room.roundWordPool[word].definition = result.definitions;
+                if (!Object.prototype.hasOwnProperty.call(room.roundWordPool, lowerWord)) {
+                    room.roundWordPool[lowerWord] = Object.create(null);
+                    room.roundWordPool[lowerWord].players = [player.ID];
+                    room.roundWordPool[lowerWord].definition = result.definitions;
                     player.addPoints(50); // Extra points for first occurence
-                    player.addPoints(20 * word.length); // For the noun and its length
+                    player.addPoints(20 * lowerWord.length); // For the noun and its length
 
-                    if (word.length > 4) player.addPoints(300);
+                    if (lowerWord.length > 4) player.addPoints(300);
 
                     reply.result = 2;
                 } else {
                     // Noun already used
                     // the player already entered the word
-                    if (room.roundWordPool[word].players.includes(player.ID)) {
+                    if (room.roundWordPool[lowerWord].players.includes(player.ID)) {
                         reply.result = 0;
                     } else {
-                        player.addPoints(20 * word.length); // For the noun and its length
+                        player.addPoints(20 * lowerWord.length); // For the noun and its length
 
-                        if (word.length > 4) player.addPoints(300);
+                        if (lowerWord.length > 4) player.addPoints(300);
 
-                        room.roundWordPool[word].players.push(player.ID);
+                        room.roundWordPool[lowerWord].players.push(player.ID);
                         reply.result = 1;
                     }
 

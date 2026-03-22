@@ -8,7 +8,7 @@ class Room {
         this.settings = {
             numberOfRounds: 3,
             numberOfLetters: 12,
-            roundDuration: 5,
+            roundDuration: 60,
         };
         this.delayBetweenRounds = 20;
         this.round = 0;
@@ -17,14 +17,14 @@ class Room {
         this.roundEndTime = null;
         this.roundNextStart = null;
         this.roundLetters = [];
-        this.roundWordPool = {}; 
+        this.roundWordPool = Object.create(null); 
     }
 
     startRound() {
         this.round += 1;
         this.roundEndTime = Date.now() + this.settings.roundDuration * 1000;
         this.inRound = true;
-        this.roundWordPool = {};
+        this.roundWordPool = Object.create(null);
         this.generateLetters();
     }
 
@@ -39,7 +39,8 @@ class Room {
 
     endRound() {
         this.roundNextStart = Date.now() + this.delayBetweenRounds * 1000;
-        this.wordPool.push(this.roundWordPool);
+        // Deep clone roundWordPool to avoid reference issues
+        this.wordPool.push(JSON.parse(JSON.stringify(this.roundWordPool)));
         this.inRound = false; 
     }
 
