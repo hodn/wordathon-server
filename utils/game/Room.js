@@ -18,6 +18,7 @@ class Room {
         this.roundNextStart = null;
         this.roundLetters = [];
         this.roundWordPool = Object.create(null); 
+        this.readyPlayers = [];
     }
 
     startRound() {
@@ -25,12 +26,14 @@ class Room {
         this.roundEndTime = Date.now() + this.settings.roundDuration * 1000;
         this.inRound = true;
         this.roundWordPool = Object.create(null);
+        this.readyPlayers = [];
         this.generateLetters();
     }
 
     restartGame() {
         this.round = 0;
         this.wordPool = [];
+        this.readyPlayers = [];
 
         for (const playerID in this.players) {
             this.players[playerID].points = 0;
@@ -42,6 +45,7 @@ class Room {
         // Deep clone roundWordPool to avoid reference issues
         this.wordPool.push(JSON.parse(JSON.stringify(this.roundWordPool)));
         this.inRound = false; 
+        this.readyPlayers = [];
     }
 
     generateLetters() {

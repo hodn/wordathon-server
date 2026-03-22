@@ -18,11 +18,25 @@ class GameHandler {
         return playerID in this.players;
     }
 
+    ensureOwner(room) {
+        if (!room) return;
+        const playerIDs = Object.keys(room.players);
+        if (playerIDs.length > 0) {
+            // If the current owner is no longer in the room, pick a new one
+            if (!room.players[room.ownerID]) {
+                room.ownerID = playerIDs[0];
+            }
+        }
+    }
+
     //TODO Think of the way to persist the socket
     removePlayer(playerID) {
         const designatedRoom = this.getRoomState(playerID);
 
-        delete designatedRoom.players[playerID]; // Remove Player KEY from the room players
+        if (designatedRoom) {
+            delete designatedRoom.players[playerID]; // Remove Player KEY from the room players
+            this.ensureOwner(designatedRoom);
+        }
         delete this.players[playerID]; // Remove Player KEY from  players
 
         return designatedRoom;
@@ -46,10 +60,15 @@ class GameHandler {
     }
 
     addPlayerToRoom(playerID, roomID) {
-        this.rooms[roomID].players[playerID] = this.players[playerID];
+        const room = this.rooms[roomID];
+        if (!room) return null;
+
+        room.players[playerID] = this.players[playerID];
         this.players[playerID].roomID = roomID;
 
-        return this.rooms[roomID];
+        this.ensureOwner(room);
+
+        return room;
     }
 
     getRoomState(playerID) {
@@ -96,13 +115,34 @@ class GameHandler {
             return;
         }
 
-        // if rounds left, start again in set seconds
-        if (room.settings.numberOfRounds > room.round) {
+        // Timer removed, next round starts via ready up system or host override
+    }
 
-            setTimeout(() => {
-                this.continueRound(room, updateRoom);
-            }, room.roundNextStart - Date.now()) // pause between rounds
+    toggleReady(playerID, updateRoom) {
+        const room = this.getRoomState(playerID);
+        if (!room || room.inRound) return;
+        if (room.settings.numberOfRounds === room.round) return;
 
+        if (room.readyPlayers.includes(playerID)) {
+            room.readyPlayers = room.readyPlayers.filter(id => id !== playerID);
+        } else {
+            room.readyPlayers.push(playerID);
+        }
+
+        updateRoom(room);
+
+        if (room.readyPlayers.length === Object.keys(room.players).length) {
+            this.continueRound(room, updateRoom);
+        }
+    }
+
+    forceStartNextRound(playerID, updateRoom) {
+        const room = this.getRoomState(playerID);
+        if (!room || room.inRound) return;
+        if (room.settings.numberOfRounds === room.round) return;
+
+        if (room.ownerID === playerID) {
+            this.continueRound(room, updateRoom);
         }
     }
 

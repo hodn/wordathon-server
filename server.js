@@ -37,8 +37,12 @@ io.on('connection', (socket) => {
   // Player joins room
   socket.on("joinRoom", (roomID) => {
     const joinedRoom = gh.addPlayerToRoom(playerID, roomID);
-    socket.join(joinedRoom.ID);
-    io.to(joinedRoom.ID).emit("updateRoom", joinedRoom); // alerts the whole room
+    if (joinedRoom) {
+      socket.join(joinedRoom.ID);
+      io.to(joinedRoom.ID).emit("updateRoom", joinedRoom); // alerts the whole room
+    } else {
+      socket.emit("roomNotFound");
+    }
   })
 
   // Gets the latest room state
@@ -65,6 +69,18 @@ io.on('connection', (socket) => {
   socket.on("restartGame", () => {
     const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
     gh.startGame(playerID, updateRoom, true);
+  })
+
+  // Player toggles ready state
+  socket.on("toggleReady", () => {
+    const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
+    gh.toggleReady(playerID, updateRoom);
+  })
+
+  // Host forces next round start
+  socket.on("forceStartNextRound", () => {
+    const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
+    gh.forceStartNextRound(playerID, updateRoom);
   })
 
   socket.on("evaluateWordEntry", (word) => {
