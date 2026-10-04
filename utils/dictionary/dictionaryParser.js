@@ -1,40 +1,44 @@
+const fs = require('fs');
+const readline = require('readline');
+const path = require('path');
+
 // Looks up the word in the dictionary
-// Returns definitions if the word is a noun (or other requirement)
+// Loads dictionary into memory using a lightweight map of word -> definition
 const loadDictionary = async () => {
-  const Fs = require('fs');
-  const AutoDetectDecoderStream = require('autodetect-decoder-stream');
-  const CsvReadableStream = require('csv-reader');
-
-  let file = Fs.createReadStream('./utils/dictionary/wordnet_dictionary.csv')
-    .pipe(new AutoDetectDecoderStream({ defaultEncoding: '1255' }));
-
+  const csvPath = path.resolve(__dirname, 'wordnet_dictionary.csv');
   const dictionary = Object.create(null);
 
-  return new Promise((resolve, reject) => {
-    file
-      .pipe(new CsvReadableStream())
-      .on('data', function (row) {
-        // row[0] = word, row[1] = definition
-        if (!Array.isArray(dictionary[row[0]])) {
-          dictionary[row[0]] = [];
-        }
-        dictionary[row[0]].push(row[1]);
-      })
-      .on('end', function () {
-        resolve(dictionary);
-      })
-      .on('error', reject);
+  const fileStream = fs.createReadStream(csvPath, { encoding: 'utf8' });
+  const rl = readline.createInterface({
+    input: fileStream,
+    crlfDelay: Infinity
   });
-}
+
+  for await (const line of rl) {
+    const commaIndex = line.indexOf(',');
+    if (commaIndex === -1) continue;
+
+    const word = line.slice(0, commaIndex).trim();
+    if (!word || dictionary[word]) continue; // keep first definition for memory efficiency
+
+    let definition = line.slice(commaIndex + 1).trim();
+    if (definition.startsWith('"') && definition.endsWith('"')) {
+      definition = definition.slice(1, -1).replace(/""/g, '"');
+    }
+    dictionary[word] = definition;
+  }
+
+  return dictionary;
+};
 
 const getDefinitions = async (dictionaryPromise, word) => {
   const dic = await dictionaryPromise;
-  const definitions = dic[word];
-  if (definitions) {
-    return { word, definitions };
+  const definition = dic[word];
+  if (definition !== undefined) {
+    return { word, definitions: [definition] };
   }
   return null;
-}
+};
 
 module.exports = {
   loadDictionary,

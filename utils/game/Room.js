@@ -19,6 +19,7 @@ class Room {
         this.roundLetters = [];
         this.roundWordPool = Object.create(null); 
         this.readyPlayers = [];
+        this.roundTimer = null;
     }
 
     startRound() {
@@ -34,9 +35,12 @@ class Room {
         this.round = 0;
         this.wordPool = [];
         this.readyPlayers = [];
+        this.roundWordPool = Object.create(null);
 
         for (const playerID in this.players) {
-            this.players[playerID].points = 0;
+            if (this.players[playerID]) {
+                this.players[playerID].points = 0;
+            }
         }
     }
 

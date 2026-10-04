@@ -29,6 +29,13 @@ class GameHandler {
         }
     }
 
+    clearRoomTimer(room) {
+        if (room && room.roundTimer) {
+            clearTimeout(room.roundTimer);
+            room.roundTimer = null;
+        }
+    }
+
     //TODO Think of the way to persist the socket
     removePlayer(playerID) {
         const designatedRoom = this.getRoomState(playerID);
@@ -36,6 +43,14 @@ class GameHandler {
         if (designatedRoom) {
             delete designatedRoom.players[playerID]; // Remove Player KEY from the room players
             this.ensureOwner(designatedRoom);
+            if (designatedRoom.readyPlayers) {
+                designatedRoom.readyPlayers = designatedRoom.readyPlayers.filter(id => id !== playerID);
+            }
+            // If room is now empty, clear timers and delete room to prevent memory leaks
+            if (Object.keys(designatedRoom.players).length === 0) {
+                this.clearRoomTimer(designatedRoom);
+                delete this.rooms[designatedRoom.ID];
+            }
         }
         delete this.players[playerID]; // Remove Player KEY from  players
 
@@ -54,7 +69,7 @@ class GameHandler {
     editRoomSettings(playerID, settings) {
         let room = this.getRoomState(playerID);
 
-        if (room.ownerID === playerID) room.settings = settings;
+        if (room && room.ownerID === playerID) room.settings = settings;
 
         return room;
     }
@@ -87,31 +102,35 @@ class GameHandler {
         room.startRound();
         updateRoom(room);
 
-        setTimeout(() => {
+        this.clearRoomTimer(room);
+        room.roundTimer = setTimeout(() => {
             this.endRound(room, updateRoom);
-        }, room.roundEndTime - Date.now())
+        }, Math.max(0, room.roundEndTime - Date.now()));
 
     }
 
     continueRound(room, updateRoom) {
         if (!room) return;
+        if (room.inRound) return; // Prevent double starting
+        if (room.settings.numberOfRounds === room.round) return;
 
         room.startRound();
         updateRoom(room);
 
-        setTimeout(() => {
+        this.clearRoomTimer(room);
+        room.roundTimer = setTimeout(() => {
             this.endRound(room, updateRoom);
-        }, room.roundEndTime - Date.now())
+        }, Math.max(0, room.roundEndTime - Date.now()));
     }
 
     endRound(room, updateRoom) {
-
+        this.clearRoomTimer(room);
         room.endRound();
         updateRoom(room);
 
         // empty room - all players left
         if (Object.keys(room.players).length === 0) {
-            delete this.rooms[room.ID]
+            delete this.rooms[room.ID];
             return;
         }
 
@@ -147,8 +166,9 @@ class GameHandler {
     }
 
     async evaluateWordEntry(playerID, word, sendEvaluation, updateRoom) {
+        if (typeof word !== 'string' || !word.trim()) return;
 
-        const lowerWord = word.toLowerCase();
+        const lowerWord = word.trim().toLowerCase();
 
         let reply = {
             word: lowerWord,

@@ -12,9 +12,21 @@ const dictionaryParser = require("./utils/dictionary/dictionaryParser");
 const dictionary = dictionaryParser.loadDictionary();
 const gh = new GameHandler(dictionary);
 
+// Health check endpoint for Render spin-down prevention & monitoring
+app.get("/health", (req, res) => {
+  res.status(200).send("OK");
+});
+
 httpServer.listen(port, () => {
   console.log(`Example app listening at http://localhost:${port}`)
 })
+
+// Helper to safely emit room state to a room
+const safeUpdateRoom = (room) => {
+  if (room && room.ID) {
+    io.to(room.ID).emit("updateRoom", room);
+  }
+};
 
 // New player (socket, device) has connected to the game
 io.on('connection', (socket) => {
@@ -60,35 +72,28 @@ io.on('connection', (socket) => {
   // The game (room) is started by the player who had created it 
   // EMITS Room instances on start/end round, end game
   socket.on("startGame", (settings) => {
-    const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
     gh.editRoomSettings(playerID, settings);
-    gh.startGame(playerID, updateRoom, false);
+    gh.startGame(playerID, safeUpdateRoom, false);
   })
   
   // Restart the game after it finished
   socket.on("restartGame", () => {
-    const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
-    gh.startGame(playerID, updateRoom, true);
+    gh.startGame(playerID, safeUpdateRoom, true);
   })
 
   // Player toggles ready state
   socket.on("toggleReady", () => {
-    const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
-    gh.toggleReady(playerID, updateRoom);
+    gh.toggleReady(playerID, safeUpdateRoom);
   })
 
   // Host forces next round start
   socket.on("forceStartNextRound", () => {
-    const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
-    gh.forceStartNextRound(playerID, updateRoom);
+    gh.forceStartNextRound(playerID, safeUpdateRoom);
   })
 
   socket.on("evaluateWordEntry", (word) => {
     const sendEvaluation = (result) => io.to(playerID).emit("evaluationReply", result);
-    const updateRoom = (room) => io.to(room.ID).emit("updateRoom", room);
-    
-    gh.evaluateWordEntry(playerID, word, sendEvaluation, updateRoom);
-
+    gh.evaluateWordEntry(playerID, word, sendEvaluation, safeUpdateRoom);
   })
 
  // Player leaves the site
@@ -97,10 +102,8 @@ io.on('connection', (socket) => {
     // If the player is registered, remove him from the game list
     if (gh.isPlayerRegistered(playerID)) {
       const room = gh.removePlayer(playerID);
-      if (room) io.to(room.ID).emit("updateRoom", room); // if there are still players in the room, update it
+      if (room) safeUpdateRoom(room); // if there are still players in the room, update it
     }
-
-    
   });
 });
 
