@@ -214,6 +214,7 @@ class GameHandler {
                 if (!Object.prototype.hasOwnProperty.call(room.roundWordPool, lowerWord)) {
                     room.roundWordPool[lowerWord] = Object.create(null);
                     room.roundWordPool[lowerWord].players = [player.ID];
+                    room.roundWordPool[lowerWord].playerNames = [player.name];
                     room.roundWordPool[lowerWord].definition = result.definitions;
                     player.addPoints(50); // Extra points for first occurence
                     player.addPoints(20 * lowerWord.length); // For the noun and its length
@@ -232,6 +233,10 @@ class GameHandler {
                         if (lowerWord.length > 4) player.addPoints(300);
 
                         room.roundWordPool[lowerWord].players.push(player.ID);
+                        if (!room.roundWordPool[lowerWord].playerNames) {
+                            room.roundWordPool[lowerWord].playerNames = [];
+                        }
+                        room.roundWordPool[lowerWord].playerNames.push(player.name);
                         reply.result = 1;
                     }
 
