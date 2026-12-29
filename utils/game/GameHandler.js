@@ -10,7 +10,13 @@ class GameHandler {
     }
 
     registerPlayer(playerID, playerName) {
-        let player = new Player(playerID, playerName);
+        const name = typeof playerName === 'string' ? playerName.trim().slice(0, 20) : '';
+        // Registering again only renames: replacing the object would leave the old one in its room
+        if (this.players[playerID]) {
+            this.players[playerID].name = name || this.players[playerID].name;
+            return;
+        }
+        let player = new Player(playerID, name || 'Player');
         this.players[playerID] = player;
     }
 
@@ -38,6 +44,13 @@ class GameHandler {
 
     //TODO Think of the way to persist the socket
     removePlayer(playerID) {
+        const designatedRoom = this.removePlayerFromRoom(playerID);
+        delete this.players[playerID]; // Remove Player KEY from  players
+
+        return designatedRoom;
+    }
+
+    removePlayerFromRoom(playerID) {
         const designatedRoom = this.getRoomState(playerID);
 
         if (designatedRoom) {
@@ -52,7 +65,7 @@ class GameHandler {
                 delete this.rooms[designatedRoom.ID];
             }
         }
-        delete this.players[playerID]; // Remove Player KEY from  players
+        if (this.players[playerID]) this.players[playerID].roomID = null;
 
         return designatedRoom;
     }
@@ -66,17 +79,36 @@ class GameHandler {
         return room.ID;
     }
 
+    // Settings come from the client: keep only sane integers, falling back to the current values.
+    sanitizeSettings(settings, current) {
+        const pick = (value, min, max, fallback) =>
+            Number.isInteger(value) && value >= min && value <= max ? value : fallback;
+        const s = settings && typeof settings === 'object' ? settings : {};
+        return {
+            numberOfRounds: pick(s.numberOfRounds, 1, 20, current.numberOfRounds),
+            numberOfLetters: pick(s.numberOfLetters, 4, 26, current.numberOfLetters),
+            roundDuration: pick(s.roundDuration, 10, 300, current.roundDuration),
+        };
+    }
+
     editRoomSettings(playerID, settings) {
         let room = this.getRoomState(playerID);
 
-        if (room && room.ownerID === playerID) room.settings = settings;
+        // Settings can only change before the game starts, and only by the owner
+        if (room && room.ownerID === playerID && room.round === 0 && !room.inRound) {
+            room.settings = this.sanitizeSettings(settings, room.settings);
+        }
 
         return room;
     }
 
     addPlayerToRoom(playerID, roomID) {
         const room = this.rooms[roomID];
-        if (!room) return null;
+        const player = this.players[playerID];
+        if (!room || !player) return null;
+
+        // Leave any previous room first so the player is never listed in two rooms
+        if (player.roomID && player.roomID !== roomID) this.removePlayerFromRoom(playerID);
 
         room.players[playerID] = this.players[playerID];
         this.players[playerID].roomID = roomID;
@@ -97,6 +129,12 @@ class GameHandler {
 
         if (!room) return;
         if (room.inRound) return; // Prevent double starting
+        if (room.ownerID !== playerID) return; // Only the host starts or restarts
+        if (isRestart) {
+            if (room.round !== room.settings.numberOfRounds) return; // Restart only after the game ended
+        } else if (room.round !== 0) {
+            return; // Already started; next rounds go through ready-up or force start
+        }
 
         if (isRestart) room.restartGame();
         room.startRound();
@@ -149,8 +187,15 @@ class GameHandler {
         }
 
         updateRoom(room);
+        this.startIfAllReady(room, updateRoom);
+    }
 
-        if (room.readyPlayers.length === Object.keys(room.players).length) {
+    // Also called when a player leaves: the ones left may all be ready already
+    startIfAllReady(room, updateRoom) {
+        if (!room || room.inRound || room.round === 0) return;
+        if (room.settings.numberOfRounds === room.round) return;
+        const playerCount = Object.keys(room.players).length;
+        if (playerCount > 0 && room.readyPlayers.length >= playerCount) {
             this.continueRound(room, updateRoom);
         }
     }

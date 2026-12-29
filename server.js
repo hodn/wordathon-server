@@ -29,9 +29,26 @@ const safeUpdateRoom = (room) => {
 };
 
 // New player (socket, device) has connected to the game
-io.on('connection', (socket) => {
+io.on('connection', (rawSocket) => {
   
-  const playerID = socket.id;
+  const playerID = rawSocket.id;
+
+  // An exception thrown in a socket handler is uncaught and kills the whole process,
+  // ending every game on the server. Catch and log it per handler instead.
+  const socket = {
+    on: (event, handler) => rawSocket.on(event, (...args) => {
+      try {
+        const result = handler(...args);
+        if (result && typeof result.catch === 'function') {
+          result.catch(err => console.error(`Error in "${event}" handler:`, err));
+        }
+      } catch (err) {
+        console.error(`Error in "${event}" handler:`, err);
+      }
+    }),
+    join: (roomID) => rawSocket.join(roomID),
+    emit: (...args) => rawSocket.emit(...args),
+  };
 
   // Player joins the game server
   socket.on("registerPlayer", (playerName) => {
@@ -40,7 +57,13 @@ io.on('connection', (socket) => {
 
   // Player creates and joins a room
   socket.on("createRoom", () => {
+    if (!gh.isPlayerRegistered(playerID)) return;
+    const previousRoom = gh.getRoomState(playerID);
     const roomID = gh.createRoom(playerID);
+    if (previousRoom) {
+      rawSocket.leave(previousRoom.ID);
+      safeUpdateRoom(previousRoom);
+    }
     const initializedRoom = gh.addPlayerToRoom(playerID, roomID);
     socket.join(initializedRoom.ID);
     io.to(initializedRoom.ID).emit("updateRoom", initializedRoom);
@@ -48,8 +71,13 @@ io.on('connection', (socket) => {
 
   // Player joins room
   socket.on("joinRoom", (roomID) => {
+    const previousRoom = gh.getRoomState(playerID);
     const joinedRoom = gh.addPlayerToRoom(playerID, roomID);
     if (joinedRoom) {
+      if (previousRoom && previousRoom !== joinedRoom) {
+        rawSocket.leave(previousRoom.ID);
+        safeUpdateRoom(previousRoom);
+      }
       socket.join(joinedRoom.ID);
       io.to(joinedRoom.ID).emit("updateRoom", joinedRoom); // alerts the whole room
     } else {
@@ -58,15 +86,16 @@ io.on('connection', (socket) => {
   })
 
   // Gets the latest room state
-  socket.on("getRoomState", (playerID) => {
+  // Always this socket's own player: never trust a player ID sent by the client
+  socket.on("getRoomState", () => {
     const room = gh.getRoomState(playerID);
-    io.to(playerID).emit("updateRoom", room); // only to player that requested - getter
+    socket.emit("updateRoom", room); // only to player that requested - getter
   })
 
-   // Gets the latest room state
-   socket.on("editRoomSettings", (playerID, settings) => {
+  // Edits the settings of the room (owner only, before the game starts)
+  socket.on("editRoomSettings", (settings) => {
     const room = gh.editRoomSettings(playerID, settings);
-    io.to(playerID).emit("updateRoom", room); // only to player that requested - getter
+    socket.emit("updateRoom", room); // only to player that requested - getter
   })
 
   // The game (room) is started by the player who had created it 
@@ -102,7 +131,10 @@ io.on('connection', (socket) => {
     // If the player is registered, remove him from the game list
     if (gh.isPlayerRegistered(playerID)) {
       const room = gh.removePlayer(playerID);
-      if (room) safeUpdateRoom(room); // if there are still players in the room, update it
+      if (room) {
+        safeUpdateRoom(room); // if there are still players in the room, update it
+        gh.startIfAllReady(room, safeUpdateRoom); // the players left may all be ready
+      }
     }
   });
 });
