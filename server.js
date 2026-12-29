@@ -1,3 +1,4 @@
+const { createHash } = require("crypto");
 const express = require('express');
 const app = express();
 const httpServer = require("http").createServer(app);
@@ -28,10 +29,39 @@ const safeUpdateRoom = (room) => {
   }
 };
 
+// How long a player who lost connection keeps their place. Phones drop the socket when
+// the user switches apps or opens the share sheet, and come back on a new one.
+const RECONNECT_GRACE_MS = Number(process.env.RECONNECT_GRACE_MS) || 60 * 1000;
+const activeSockets = new Map(); // playerID -> the socket currently acting for the player
+const removalTimers = new Map(); // playerID -> pending removal of a disconnected player
+
+// Clients send a secret token that stays the same across reconnects. Player IDs are
+// broadcast to the whole room, so derive the ID from the token instead of exposing it.
+const getSessionPlayerID = (token) => {
+  if (typeof token !== 'string' || token.length < 16 || token.length > 128) return null;
+  return createHash('sha256').update(token).digest('hex').slice(0, 20);
+};
+
 // New player (socket, device) has connected to the game
 io.on('connection', (rawSocket) => {
   
-  const playerID = rawSocket.id;
+  const sessionPlayerID = getSessionPlayerID(rawSocket.handshake.auth.token);
+  const playerID = sessionPlayerID || rawSocket.id; // clients without a token can't resume
+
+  // Take over from the player's previous socket, which may be dead but not timed out yet
+  const previousSocket = activeSockets.get(playerID);
+  activeSockets.set(playerID, rawSocket);
+  clearTimeout(removalTimers.get(playerID));
+  removalTimers.delete(playerID);
+  if (previousSocket) previousSocket.disconnect(true);
+
+  if (sessionPlayerID) rawSocket.emit("session", playerID);
+  gh.setPlayerConnected(playerID, true);
+  const resumedRoom = gh.getRoomState(playerID);
+  if (resumedRoom) {
+    rawSocket.join(resumedRoom.ID);
+    rawSocket.emit("updateRoom", resumedRoom);
+  }
 
   // An exception thrown in a socket handler is uncaught and kills the whole process,
   // ending every game on the server. Catch and log it per handler instead.
@@ -121,21 +151,35 @@ io.on('connection', (rawSocket) => {
   })
 
   socket.on("evaluateWordEntry", (word) => {
-    const sendEvaluation = (result) => io.to(playerID).emit("evaluationReply", result);
+    const sendEvaluation = (result) => socket.emit("evaluationReply", result);
     gh.evaluateWordEntry(playerID, word, sendEvaluation, safeUpdateRoom);
   })
 
  // Player leaves the site
-  socket.on('disconnect', () => {
-    
-    // If the player is registered, remove him from the game list
-    if (gh.isPlayerRegistered(playerID)) {
+  socket.on('disconnect', (reason) => {
+    // A newer socket has taken over this player
+    if (activeSockets.get(playerID) !== rawSocket) return;
+    activeSockets.delete(playerID);
+    if (!gh.isPlayerRegistered(playerID)) return;
+
+    const removePlayer = () => {
+      removalTimers.delete(playerID);
       const room = gh.removePlayer(playerID);
       if (room) {
         safeUpdateRoom(room); // if there are still players in the room, update it
         gh.startIfAllReady(room, safeUpdateRoom); // the players left may all be ready
       }
+    };
+
+    // Left the room on purpose, or has no session to come back to
+    if (!sessionPlayerID || reason === 'client namespace disconnect') {
+      removePlayer();
+      return;
     }
+
+    removalTimers.set(playerID, setTimeout(removePlayer, RECONNECT_GRACE_MS));
+    gh.setPlayerConnected(playerID, false);
+    gh.startIfAllReady(gh.getRoomState(playerID), safeUpdateRoom); // don't wait for them
   });
 });
 

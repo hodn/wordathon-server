@@ -4,6 +4,7 @@ class Player {
         this.name = name;
         this.roomID = null;
         this.points = 0;
+        this.connected = true;
     }
 
     addPoints(points) {

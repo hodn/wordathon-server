@@ -24,6 +24,10 @@ class GameHandler {
         return playerID in this.players;
     }
 
+    setPlayerConnected(playerID, connected) {
+        if (this.players[playerID]) this.players[playerID].connected = connected;
+    }
+
     ensureOwner(room) {
         if (!room) return;
         const playerIDs = Object.keys(room.players);
@@ -42,7 +46,6 @@ class GameHandler {
         }
     }
 
-    //TODO Think of the way to persist the socket
     removePlayer(playerID) {
         const designatedRoom = this.removePlayerFromRoom(playerID);
         delete this.players[playerID]; // Remove Player KEY from  players
@@ -190,12 +193,12 @@ class GameHandler {
         this.startIfAllReady(room, updateRoom);
     }
 
-    // Also called when a player leaves: the ones left may all be ready already
+    // Also called when a player leaves or loses connection: the others may all be ready already
     startIfAllReady(room, updateRoom) {
         if (!room || room.inRound || room.round === 0) return;
         if (room.settings.numberOfRounds === room.round) return;
-        const playerCount = Object.keys(room.players).length;
-        if (playerCount > 0 && room.readyPlayers.length >= playerCount) {
+        const connectedPlayers = Object.values(room.players).filter(player => player.connected);
+        if (connectedPlayers.length > 0 && connectedPlayers.every(player => room.readyPlayers.includes(player.ID))) {
             this.continueRound(room, updateRoom);
         }
     }
