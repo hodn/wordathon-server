@@ -176,15 +176,22 @@ class GameHandler {
             result: 0,
         }
 
+        let replied = false;
+        const replyOnce = () => {
+            if (replied) return;
+            replied = true;
+            sendEvaluation(reply);
+        };
+
         try {
             const player = this.players[playerID];
             if (!player) {
-                return sendEvaluation(reply);
+                return replyOnce();
             }
             const room = this.rooms[player.roomID];
 
             if (!room || !room.inRound) {
-                return sendEvaluation(reply);
+                return replyOnce();
             }
 
             // Check if the word can be formed from roundLetters
@@ -200,7 +207,7 @@ class GameHandler {
             };
 
             if (!checkWordAvailability(lowerWord, room.roundLetters)) {
-                return sendEvaluation(reply);
+                return replyOnce();
             }
 
             const result = await dictionaryParser.getDefinitions(this.dictionary, lowerWord);
@@ -243,11 +250,12 @@ class GameHandler {
                 }
             }
 
-            sendEvaluation(reply);
+            replyOnce();
             updateRoom(room);
 
         } catch (error) {
-            sendEvaluation(reply);
+            console.error('evaluateWordEntry failed:', error);
+            replyOnce(); // never send a second reply for the same word
         }
 
 

@@ -22,6 +22,14 @@ class Room {
         this.roundTimer = null;
     }
 
+    // The room is sent to clients over the socket. roundTimer is a Node Timeout with
+    // circular references, which makes socket.io's encoder overflow the stack, so
+    // leave it out of the serialized room.
+    toJSON() {
+        const { roundTimer, ...rest } = this;
+        return rest;
+    }
+
     startRound() {
         this.round += 1;
         this.roundEndTime = Date.now() + this.settings.roundDuration * 1000;
